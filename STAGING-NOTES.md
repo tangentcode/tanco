@@ -34,3 +34,13 @@ Nobody else is using it for this verification window.
 - No nginx / cert changes.
 - No Firebase / Google OAuth client changes.
 - Did not push `work` to origin unless explicitly requested after review.
+
+## Memnar #1128 — learntris-classic v0.1 to v0.2 (2026-09-18)
+
+- Suite source: /home/michal/ver/learntris/testplan.org (was v0.1: #+name: plus = / : lines inside src).
+- Upgrade path: tanco migrate in this repo (tanco/driver.py).
+- Migrate fixes on work: look ahead past prose for #+name:; preserve pre-src commentary; rename illegal nudge.< / nudge.> to nudge.left / nudge.right; count TEST headlines at any star level.
+- Seed copy: suites/learntris-classic.org (45 tests, #+tanco-format: 0.2).
+- Staging DB: deleted old challenge plus attempts/progress; tanco import suites/learntris-classic.org yields 45 tests.
+- Verified without Google OAuth: /c.json lists course; JWT attempt plus /next plus /check/io.q pass/fail plus next to io.p; /c/learntris-classic 200.
+- No merge to main. Restart of tanco.service not required (sqlite file reload).

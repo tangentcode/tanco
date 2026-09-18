@@ -111,6 +111,7 @@ class TancoDriver(cmdlib.Cmd):
     @staticmethod
     def do_migrate(arg):
         """Migrate an org file from v0.1 to v0.2 format"""
+        import re
         parser = argparse.ArgumentParser(prog='migrate', description='Migrate org file to v0.2 format')
         parser.add_argument('--check', action='store_true', help='Preview changes without modifying file')
         parser.add_argument('file', nargs='?', help='Org file to migrate')
@@ -145,7 +146,7 @@ class TancoDriver(cmdlib.Cmd):
         migrated_lines = _migrate_org_file(lines)
 
         # Count changes
-        num_tests = sum(1 for line in migrated_lines if line.strip().startswith('** TEST '))
+        num_tests = sum(1 for line in migrated_lines if re.match(r'\*+\s+TEST\s+', line.strip()))
         num_name_removed = sum(1 for i, line in enumerate(lines)
                               if line.strip().startswith('#+name:') and
                               any(i+j < len(lines) and lines[i+j].strip().startswith('#+begin_src')
@@ -548,6 +549,24 @@ def _run_tests_with_error_handling(cfg, names=None):
         runner.handle_unexpected_error(cfg)
 
 
+def _sanitize_test_name(name):
+    """Rewrite v0.1 names that are illegal in v0.2 (only [a-zA-Z0-9._-] allowed)."""
+    import re
+    # learntris-classic used nudge.< / nudge.> for left/right key tests
+    replacements = {
+        'nudge.<': 'nudge.left',
+        'nudge.>': 'nudge.right',
+    }
+    if name in replacements:
+        return replacements[name]
+    if re.match(r'^[a-zA-Z0-9._\-]+$', name):
+        return name
+    table = str.maketrans({'<': 'lt', '>': 'gt', '/': '-', ' ': '-'})
+    cleaned = name.translate(table)
+    cleaned = re.sub(r'[^a-zA-Z0-9._\-]', '', cleaned)
+    return cleaned or 'unnamed'
+
+
 def _migrate_org_file(lines):
     """Migrate org file lines from v0.1 to v0.2 format."""
     import re
@@ -590,44 +609,41 @@ def _migrate_org_file(lines):
             migrated.append('#+tanco-format: 0.2\n')
             format_added = True
 
-        # Add #+todo: line if we've added format and haven't added todo yet
-        # Add it when we hit the first headline (starts with *)
+        # Add #+todo: when we hit the first headline
         if format_added and not todo_added and line.startswith('*'):
-            # Check if #+todo: already exists in original file
             has_todo = any(l.strip().lower().startswith('#+todo:') for l in lines)
             if not has_todo:
                 migrated.append('#+todo: TODO | DONE TEST\n')
                 migrated.append('\n')
             todo_added = True
 
-        # Check if this is a test headline by looking for #+name: nearby
+        # Test headline: #+name: anywhere before the next headline
         if line.startswith('*'):
-            # Look ahead for #+name: within next 5 lines
             test_name = None
-            for j in range(i+1, min(i+6, len(lines))):
+            name_idx = None
+            for j in range(i+1, len(lines)):
+                if lines[j].startswith('*'):
+                    break
                 if lines[j].strip().startswith('#+name:'):
                     test_name = lines[j].strip().split(':', 1)[1].strip()
+                    name_idx = j
                     break
-                elif lines[j].startswith('*'):
-                    break  # Hit next headline
 
             if test_name:
-                # This is a test headline - migrate it
-                # Extract headline info
                 match = re.match(r'^(\*+)\s*(?:TODO|DONE)?\s*(.*)$', line)
                 stars = match.group(1) if match else '**'
                 headline_text = match.group(2).strip() if match and match.group(2) else ''
 
-                # Find #+begin_src and collect content
                 begin_idx = None
-                for j in range(i+1, min(i+15, len(lines))):
+                for j in range(i+1, len(lines)):
+                    if lines[j].startswith('*'):
+                        break
                     if lines[j].startswith('#+begin_src'):
                         begin_idx = j
                         break
 
-                if begin_idx:
-                    # Collect test content
-                    title = None  # Title from = line
+                if begin_idx is not None:
+                    title = None
                     desc_lines = []
                     test_content = []
 
@@ -642,46 +658,47 @@ def _migrate_org_file(lines):
                             test_content.append(lines[end_idx])
                         end_idx += 1
 
-                    # Determine final title
-                    # The v0.1 = line format is often "= label : description"
-                    # where label is redundant with the test name, so strip it
+                    # Preserve prose between headline and #+begin_src (except #+name:)
+                    pre_src = []
+                    for j in range(i+1, begin_idx):
+                        if j == name_idx:
+                            continue
+                        pre_src.append(lines[j])
+
                     if title and ':' in title:
                         final_title = title.split(':', 1)[1].strip()
                     else:
                         final_title = title if title else headline_text
 
-                    # Build migrated test
+                    safe_name = _sanitize_test_name(test_name)
+
                     if final_title:
-                        migrated.append(f'{stars} TEST {test_name} : {final_title}\n')
+                        migrated.append(f'{stars} TEST {safe_name} : {final_title}\n')
                     else:
-                        migrated.append(f'{stars} TEST {test_name}\n')
+                        migrated.append(f'{stars} TEST {safe_name}\n')
 
-                    # Add blank line if there was one
-                    if i+1 < len(lines) and lines[i+1].strip() == '':
-                        migrated.append('\n')
+                    if safe_name != test_name:
+                        migrated.append(f'# migrated from #+name: {test_name}\n')
 
-                    # Add #+begin_src
+                    for pre in pre_src:
+                        migrated.append(pre)
+
                     migrated.append(lines[begin_idx])
 
-                    # Add test content (without = and : lines)
                     for content_line in test_content:
                         migrated.append(content_line)
 
-                    # Add #+end_src
                     if end_idx < len(lines):
                         migrated.append(lines[end_idx])
 
-                    # Add description as plain text
                     if desc_lines:
                         migrated.append('\n')
                         for desc in desc_lines:
                             migrated.append(desc + '\n')
 
-                    # Skip past this test
                     i = end_idx + 1
                     continue
 
-        # Not a test, keep line as-is
         migrated.append(line)
         i += 1
 
