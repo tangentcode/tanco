@@ -34,7 +34,8 @@
   import {
     signOut,
     currentUser,
-    attemptLogin} from "/static/login.mjs";
+    attemptLogin,
+    processRedirectResult} from "/static/login.mjs";
 
   function show(eid) {
     document.getElementById(eid).style.display ='block' }
@@ -71,6 +72,7 @@
       <p>You should only visit this page by running <code>tanco login</code></p>
       <p>To log in directly, go to <a href="/login">/login</a></p>`
   {% else %}
+    await processRedirectResult();
     if (currentUser()) { onLoginSuccess() }
     else { show('login-buttons') }
   {% endif %}

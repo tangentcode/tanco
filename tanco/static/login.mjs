@@ -21,18 +21,22 @@ await auth.authStateReady();
 function currentUser() { return auth.currentUser }
 function signOut() { return signOut0(auth) }
 
-async function attemptLogin(how, onLoginSuccess) {
+// Must run on every page load: after signInWithRedirect returns from Google,
+// the credential sits in session storage until getRedirectResult consumes it.
+async function processRedirectResult() {
+  return await getRedirectResult(auth) }
+
+async function attemptLogin(how, _onLoginSuccess) {
   let provider = null;
   switch(how) {
     // TODO: case 'github': provider = new GithubAuthProvider(); break;
     case 'google': provider = new GoogleAuthProvider(); break;
     default: console.log('no provider specified'); return; }
-  await signInWithRedirect(auth, provider);
-  await getRedirectResult(auth);
-  if (auth.currentUser) { onLoginSuccess() }
-  else { alert('login failed')}}
+  // Navigates away; on return, processRedirectResult() completes the login.
+  await signInWithRedirect(auth, provider) }
 
 export {
   currentUser,
   signOut,
-  attemptLogin };
+  attemptLogin,
+  processRedirectResult };
