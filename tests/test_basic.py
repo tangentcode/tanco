@@ -73,3 +73,79 @@ class OrgTestParserTest(unittest.TestCase):
         self.assertEqual(len(c.tests), 2)
         self.assertEqual(c.tests[0].name, 'foo.bar-1')
         self.assertEqual(c.tests[1].name, 'baz_2.A')
+
+
+
+class DriverNextTest(unittest.TestCase):
+    """Regression: tanco next/show must not IndexError when no attempt is active."""
+
+    def setUp(self) -> None:
+        TANCO_SDB_PATH.unlink(missing_ok=True)
+        tanco.database.ensure_sdb()
+        with tanco.database.begin() as conn:
+            cur = conn.execute(
+                'insert into servers (url, name, info) values (?, ?, ?)',
+                (TANCO_SERVER, 'fakeserver', 'fake'))
+            sid = cur.lastrowid
+            cur = conn.execute(
+                'insert into users (sid, authid, username) values (?, ?, ?)',
+                (sid, 'fakeauthid', 'fakeuser'))
+            uid = cur.lastrowid
+            conn.execute('insert into tokens (uid, jwt) values (?, ?)', (uid, 'fakejwt'))
+        self._old_cwd = os.getcwd()
+
+    def tearDown(self) -> None:
+        os.chdir(self._old_cwd)
+        TANCO_SDB_PATH.unlink(missing_ok=True)
+
+    def _run_in_empty_project(self, method_name: str) -> str:
+        import io
+        from contextlib import redirect_stdout
+
+        import tanco.driver
+
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            d = tanco.driver.TancoDriver()
+            with redirect_stdout(buf):
+                getattr(d, method_name)('')
+            os.chdir(self._old_cwd)
+        return buf.getvalue()
+
+    def test_next_no_active_attempt_prints_friendly_message(self) -> None:
+        out = self._run_in_empty_project('do_next')
+        self.assertIn('No active attempt', out)
+        self.assertIn('tanco init', out)
+
+    def test_show_no_active_attempt_prints_friendly_message(self) -> None:
+        out = self._run_in_empty_project('do_show')
+        self.assertIn('No active attempt', out)
+        self.assertIn('tanco init', out)
+
+    def test_login_prints_oauth_url(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import MagicMock, patch
+
+        import tanco.driver
+
+        d = tanco.driver.TancoDriver()
+        d.client = MagicMock()
+        d.client.whoami.return_value = None
+        d.client.url = 'https://example.test/'
+        d.client.get_pre_token.return_value = 'PRETOKEN'
+        d.client.get_jwt.side_effect = RuntimeError('stop-after-print')
+
+        buf = io.StringIO()
+        with patch('tanco.driver.webbrowser.open', return_value=False) as open_mock, \
+             patch('tanco.driver.db.get_server_id', return_value=1):
+            with redirect_stdout(buf):
+                try:
+                    d.do_login('')
+                except RuntimeError as e:
+                    self.assertEqual(str(e), 'stop-after-print')
+
+        out = buf.getvalue()
+        self.assertIn('https://example.test/auth/login?pre=PRETOKEN', out)
+        open_mock.assert_called_once_with('https://example.test/auth/login?pre=PRETOKEN')
