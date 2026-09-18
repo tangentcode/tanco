@@ -46,7 +46,12 @@ class TancoDriver(cmdlib.Cmd):
             return
         sid = db.get_server_id(self.client.url)
         pre = self.client.get_pre_token()
-        webbrowser.open(self.client.url + 'auth/login?pre=' + pre)
+        url = self.client.url + 'auth/login?pre=' + pre
+        # Always print the URL so headless / remote users can open it manually.
+        print('Open this URL to log in:')
+        print(url)
+        if not webbrowser.open(url):
+            print('(No browser available; open the URL above in any browser.)')
         jwt = self.client.get_jwt(pre=pre)
         data = jwtlib.JWT().decode(jwt, do_verify=False)  # TODO: verify
         uid = db.uid_from_tokendata(sid, data['authid'], data['username'])
@@ -267,7 +272,16 @@ class TancoDriver(cmdlib.Cmd):
     def do_show(self, arg=None):
         """Show a description of the current test."""
         cfg = runner.load_config()
-        state = db.current_state(cfg.attempt)
+        if not cfg.attempt:
+            print('No active attempt.')
+            print('Use `tanco init` to start a new attempt.')
+            return
+        try:
+            state = db.current_state(cfg.attempt)
+        except IndexError:
+            print('No active attempt.')
+            print('Use `tanco init` to start a new attempt.')
+            return
         if state == 'start':
             print('You have not started the challenge yet.')
             print('Use `tanco check` to make sure your program runs.')
@@ -321,7 +335,16 @@ class TancoDriver(cmdlib.Cmd):
         # TODO:  double check that all tests pass and repo is clean
 
         cfg = runner.load_config()
-        state = db.current_state(cfg.attempt)
+        if not cfg.attempt:
+            print('No active attempt.')
+            print('Use `tanco init` to start a new attempt.')
+            return
+        try:
+            state = db.current_state(cfg.attempt)
+        except IndexError:
+            print('No active attempt.')
+            print('Use `tanco init` to start a new attempt.')
+            return
         if state == 'done':
             print('You have already completed the challenge!')
             return
@@ -359,6 +382,7 @@ class TancoDriver(cmdlib.Cmd):
         self.do_show()
 
     def do_spawn(self, _arg):
+        """Spawn the target program as a persistent process"""
         self.target = runner.spawn(runner.load_config())
 
     def ensure_target(self):
@@ -366,6 +390,7 @@ class TancoDriver(cmdlib.Cmd):
             self.do_spawn('')
 
     def do_send(self, msg, suppress=False):
+        """Send a message to the target program and print its output"""
         self.ensure_target()
         if msg.endswith(self.end_cmd): msg = msg[:-1]
         self.target.stdin.write(msg + f'\n{self.end_cmd}\n')
