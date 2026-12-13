@@ -50,13 +50,13 @@ first feature.
 """
 
 
-def load_config() -> Config:
+def load_config(path: str = '.tanco') -> Config:
     kw: dict[str, Any] = {'uid': who['id'] if (who:=TancoClient().whoami()) else None}
 
     # Load from .tanco file if it exists
-    if os.path.exists('.tanco'):
+    if os.path.exists(path):
         try:
-            data = json.load(open('.tanco'))
+            data = json.load(open(path))
             target = data['targets']['main']
         except json.decoder.JSONDecodeError as e:
             print('Error reading .tanco file:', e)
