@@ -107,7 +107,7 @@ def spawn(cfg: m.Config | None = None):
         cfg = load_config()
     program_args, use_shell = cfg.program_args, cfg.use_shell
     cmd_for_popen = None
-    prog_name_for_error = "<unknown>" # Default for error messages
+    prog_name_for_error = '<unknown>' # Default for error messages
 
     if program_args and program_args[0] == '-c':
         use_shell = True
@@ -127,7 +127,7 @@ def spawn(cfg: m.Config | None = None):
         # Not a '-c' command
         cmd_list = list(program_args)
         if not cmd_list:
-             fail(cfg, ["Error: No program arguments specified."])
+             fail(cfg, ['Error: No program arguments specified.'])
         prog_name_for_error = cmd_list[0]
 
         # Resolve executables when not using shell (cross-platform)
@@ -190,7 +190,7 @@ def spawn(cfg: m.Config | None = None):
                       'Make sure the file/script has execute permissions.'])
         elif getattr(e, 'winerror', 0) == 193: # Specific check for WinError 193
              fail(cfg, [str(e),
-                        f"Command {prog_name_for_error!r} is not a valid executable.",
+                        f'Command {prog_name_for_error!r} is not a valid executable.',
                         "Make sure you are running scripts via their interpreter (e.g., 'python script.py')",
                         "or using the shell ('-c' flag) if necessary."])
         elif e.errno == errno.EPIPE:
@@ -466,7 +466,7 @@ def error(cfg: Config, msg: list[str]):
 
 
 def fail(cfg: Config, lines: list[str], test: m.TestDescription | None = None, tr: m.TestResult | None = None):
-    print("\n")
+    print('\n')
     if test and test.name == TANCO_CHECK:
         print('`tanco check` failed.')
     elif test:
@@ -492,10 +492,10 @@ def fail(cfg: Config, lines: list[str], test: m.TestDescription | None = None, t
                 c = TancoClient()
                 c.send_fail(cfg, test.name, tr)
             except Exception as client_e:
-                print(f"\nError reporting failure to server: {client_e}")
+                print(f'\nError reporting failure to server: {client_e}')
 
     # Stop testing after failure
-    raise StopTesting() # Raise consistently
+    raise StopTesting # Raise consistently
 
 
 def handle_unexpected_error(cfg: Config):
