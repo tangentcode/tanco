@@ -36,7 +36,30 @@ class TancoDriver(cmdlib.Cmd):
         self.end_cmd = ';'
         self.end_out = ''
         self.output = ''
+        self.cli_args = None  # (arg string, argv) of a command that came from the command line
 
+    def run_argv(self, argv: list[str]):
+        """Run one command from an argument list, and keep the argument boundaries.
+
+        The shell that started tanco has already split the arguments. A join and
+        a second split would break an argument that contains a space or a quote.
+        """
+        line = ' '.join(argv)
+        self.cli_args = (' '.join(argv[1:]).strip(), list(argv[1:]))
+        try:
+            return self.onecmd(line)
+        finally:
+            self.cli_args = None
+
+    def tokens(self, arg: str, split=shlex.split) -> list[str]:
+        """Split a command argument string into tokens.
+
+        For a command from the command line, return the original arguments.
+        For a command typed in the tanco shell, split the string.
+        """
+        if self.cli_args and self.cli_args[0] == arg.strip():
+            return list(self.cli_args[1])
+        return split(arg) if arg else []
 
     # -- global database state --------------------------------
 
@@ -109,15 +132,14 @@ class TancoDriver(cmdlib.Cmd):
             tx.commit()
             print(f'Challenge "{c.name}" imported with {len(c.tests)} tests.')
 
-    @staticmethod
-    def do_migrate(arg):
+    def do_migrate(self, arg):
         """Migrate an org file from v0.1 to v0.2 format"""
         parser = argparse.ArgumentParser(prog='migrate', description='Migrate org file to v0.2 format')
         parser.add_argument('--check', action='store_true', help='Preview changes without modifying file')
         parser.add_argument('file', nargs='?', help='Org file to migrate')
 
         try:
-            args = parser.parse_args(shlex.split(arg) if arg else [])
+            args = parser.parse_args(self.tokens(arg))
         except SystemExit:
             return
 
@@ -211,7 +233,7 @@ class TancoDriver(cmdlib.Cmd):
                             help='Directory to initialize (created if missing). Default: current directory')
         parser.add_argument('--local', action='store_true', help='Start a local challenge')
         try:
-            args = parser.parse_args(shlex.split(arg) if arg else [])
+            args = parser.parse_args(self.tokens(arg))
         except SystemExit:  # Prevent argparse from exiting the Cmd loop
             return
         arg = '--local' if args.local else args.challenge
@@ -281,10 +303,9 @@ class TancoDriver(cmdlib.Cmd):
         print('Edit .tanco to configure how to run your project.')
         print('Then run `tanco check` to make sure tanco can run your program.')
 
-    @staticmethod
-    def do_check(arg):
+    def do_check(self, arg):
         """Check that the target program runs."""
-        runner.check(['tanco']+[x for x in arg.split(' ') if x != ''])
+        runner.check(['tanco', *self.tokens(arg, lambda a: [x for x in a.split(' ') if x != ''])])
 
     def do_show(self, arg=None):
         """Show a description of the current test."""
@@ -462,8 +483,7 @@ class TancoDriver(cmdlib.Cmd):
 
         asyncio.run(bind())
 
-    @staticmethod
-    def do_test(arg):
+    def do_test(self, arg):
         """Run the tests.
         Usage: test [-t / --tests ORG_FILE] [TEST_NAMES...]
         """
@@ -472,7 +492,7 @@ class TancoDriver(cmdlib.Cmd):
         parser.add_argument('test_names', nargs='*', help='Specific test names to run')
 
         try:
-            args = parser.parse_args(shlex.split(arg) if arg else [])
+            args = parser.parse_args(self.tokens(arg))
         except SystemExit:
             return
 
@@ -505,7 +525,7 @@ class TancoDriver(cmdlib.Cmd):
         parser.add_argument('test_names', nargs='*', help='Specific test names to run')
 
         # Split on '--' to separate tanco args from program args
-        tokens = shlex.split(arg) if arg else []
+        tokens = self.tokens(arg)
         if '--' in tokens:
             sep = tokens.index('--')
             tanco_args = tokens[:sep]
@@ -733,7 +753,7 @@ def main():
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
         if cmd == 'shell': d.cmdloop()
-        else: d.onecmd(' '.join(sys.argv[1:]))
+        else: d.run_argv(sys.argv[1:])
     else: show_help()
     sys.stderr.close()   # suppress warning on timeout when self-testing
 

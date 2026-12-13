@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--dir` / `-d` flag for `init` command**: `tanco init --dir <dir>` creates `<dir>` (and its parents) if it does not exist and writes `.tanco` there instead of in the current directory.
 
 ### Fixed
+- Command-line arguments that contain spaces or quotes now keep their boundaries (for example `tanco init --dir "my project"` and `tanco run -c 'python script.py'`). Before, `tanco` joined and split the arguments again.
 - `tanco init` now saves the `attempt` code in `.tanco`. Before, the code was dropped, so a second `tanco init` was not refused.
 
 ## [0.4.0] - 2026-03-13

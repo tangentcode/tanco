@@ -140,6 +140,70 @@ class InitTest(unittest.TestCase):
         assert 'Please login first.' in out
         assert not (self.cwd / 'nope').exists()
 
+    def main(self, *argv: str) -> str:
+        """Run `tanco <argv>` through main(), as the command line does."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch('sys.argv', ['tanco', *argv]), \
+                mock.patch.object(tanco.driver, 'TancoDriver', return_value=self.driver):
+            tanco.driver.main()
+        return out.getvalue()
+
+    def test_main_keeps_dir_with_spaces(self) -> None:
+        out = self.main('init', '--dir', 'my project', 'alpha')
+        assert self.attempt_in(self.cwd / 'my project') == 'attempt-code'
+        assert [p.name for p in self.cwd.iterdir()] == ['my project']
+        assert "cd 'my project'" in out
+        self.driver.client.attempt.assert_called_once_with('alpha')  # type: ignore[attr-defined]
+
+    def test_main_dir_with_spaces_and_no_challenge(self) -> None:
+        with mock.patch('builtins.input', return_value='beta'):
+            self.main('init', '-d', 'my project')
+        assert self.attempt_in(self.cwd / 'my project') == 'attempt-code'
+        assert [p.name for p in self.cwd.iterdir()] == ['my project']
+        self.driver.client.attempt.assert_called_once_with('beta')  # type: ignore[attr-defined]
+
+    def test_main_keeps_quotes_and_backslashes_in_dir(self) -> None:
+        name = "it's a \\ dir"
+        self.main('init', '--dir', name, 'alpha')
+        assert self.attempt_in(self.cwd / name) == 'attempt-code'
+
+    def test_shell_splits_quoted_dir(self) -> None:
+        self.init('--dir "my project" alpha')
+        assert self.attempt_in(self.cwd / 'my project') == 'attempt-code'
+
+    def test_main_run_keeps_shell_command_and_program_args(self) -> None:
+        with mock.patch.object(tanco.driver, '_run_tests_with_error_handling') as run:
+            self.main('run', '-t', 'my tests.org', '-c', 'python my_script.py', 'foo')
+            cfg, names = run.call_args.args
+            assert (cfg.test_path, cfg.program_args, names) == ('my tests.org', ['-c', 'python my_script.py'], ['foo'])
+            self.main('run', '-t', 't.org', '--', './prog', 'a b', '')
+            cfg, names = run.call_args.args
+            assert (cfg.program_args, names) == (['./prog', 'a b', ''], None)
+
+    def test_main_test_keeps_path_with_spaces(self) -> None:
+        with mock.patch.object(tanco.driver, '_run_tests_with_error_handling') as run:
+            self.main('test', '-t', 'my tests.org', 'foo')
+            cfg, names = run.call_args.args
+            assert (cfg.test_path, names) == ('my tests.org', ['foo'])
+
+    def test_main_migrate_keeps_path_with_spaces(self) -> None:
+        out = self.main('migrate', '--check', 'no such.org')
+        assert 'no such.org' in out
+        assert 'unrecognized arguments' not in out
+
+    def test_main_check_keeps_program_args(self) -> None:
+        with mock.patch.object(tanco.driver.runner, 'check') as check:
+            self.main('check', './prog', 'a b')
+            check.assert_called_once_with(['tanco', './prog', 'a b'])
+            self.driver.onecmd('check ./prog  a b')
+            check.assert_called_with(['tanco', './prog', 'a', 'b'])
+
+    def test_cli_args_do_not_leak_to_later_commands(self) -> None:
+        self.main('init', '--dir', 'my project', 'alpha')
+        assert self.driver.cli_args is None
+        assert self.driver.tokens('--dir "x y" alpha') == ['--dir', 'x y', 'alpha']
+
     def test_help_mentions_flag(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
