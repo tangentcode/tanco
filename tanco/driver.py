@@ -204,16 +204,35 @@ class TancoDriver(cmdlib.Cmd):
     # -- local project config ---------------------------------
 
     def do_init(self, arg: str):
-        """Create .tanco file in current directory"""
+        """Create .tanco file in current directory (or in `--dir <dir>` / `-d <dir>`, created if missing)"""
+        parser = argparse.ArgumentParser(prog='init', description='Start a challenge in a directory')
+        parser.add_argument('challenge', nargs='?', default='', help='Name or number of the challenge')
+        parser.add_argument('-d', '--dir', default='',
+                            help='Directory to initialize (created if missing). Default: current directory')
+        parser.add_argument('--local', action='store_true', help='Start a local challenge')
+        try:
+            args = parser.parse_args(shlex.split(arg) if arg else [])
+        except SystemExit:  # Prevent argparse from exiting the Cmd loop
+            return
+        arg = '--local' if args.local else args.challenge
+
         if not (who := self.client.whoami()):
             print('Please login first.')
             return
 
-        if os.path.exists('.tanco'):
-            cfg = runner.load_config()
+        if args.dir:
+            try:
+                os.makedirs(args.dir, exist_ok=True)
+            except OSError as e:
+                print(f"Cannot create directory '{args.dir}': {e}")
+                return
+        cfg_path = os.path.join(args.dir, '.tanco')
+
+        if os.path.exists(cfg_path):
+            cfg = runner.load_config(cfg_path)
             if cfg.attempt:
                 print('Already initialized.')
-                print("Remove the 'attempt' field from .tanco if you")
+                print(f"Remove the 'attempt' field from {cfg_path} if you")
                 print('really want to run `tanco init` again.')
                 return
         else:
@@ -254,9 +273,11 @@ class TancoDriver(cmdlib.Cmd):
                 insert into attempts (uid, chid, code) values (?, ?, ?)
                 """, [uid, chid, code])
             cfg.attempt = code
-        with open('.tanco', 'w') as f:
+        with open(cfg_path, 'w') as f:
             f.write(cfg.to_json())
-        print('Project initialized.')
+        print(f'Project initialized in {os.path.abspath(args.dir or os.curdir)}')
+        if args.dir:
+            print(f'Run `cd {shlex.quote(args.dir)}` to enter the project directory.')
         print('Edit .tanco to configure how to run your project.')
         print('Then run `tanco check` to make sure tanco can run your program.')
 

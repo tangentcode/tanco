@@ -49,6 +49,15 @@ git commit    # once the test passes
 tanco next     # to fetch the next test
 ```
 
+To start a challenge in a new directory in one step, use `--dir` (or `-d`).
+Tanco creates the directory (and its parents) if it does not exist:
+
+```bash
+tanco init --dir path/to/new/project
+tanco init -d path/to/new/project challenge-name
+cd path/to/new/project
+```
+
 ## inspecting the database
 
 Tanco (both the client and server) creates a sqlite database in `~/.tanco.sdb`.

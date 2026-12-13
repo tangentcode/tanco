@@ -191,7 +191,7 @@ class Config:
         if self.restart_expect:
             target['restart-expect'] = self.restart_expect
         data = {'targets': {'main': target}}
-        for key in ['input_path', 'test_plan', 'skip_lines']:
+        for key in ['attempt', 'input_path', 'test_plan', 'skip_lines']:
             if getattr(self, key):
                 data[key] = getattr(self, key)
         return json.dumps(data, indent=2)
