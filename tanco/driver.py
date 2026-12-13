@@ -134,7 +134,6 @@ class TancoDriver(cmdlib.Cmd):
 
     def do_migrate(self, arg):
         """Migrate an org file from v0.1 to v0.2 format"""
-        import re
         parser = argparse.ArgumentParser(prog='migrate', description='Migrate org file to v0.2 format')
         parser.add_argument('--check', action='store_true', help='Preview changes without modifying file')
         parser.add_argument('file', nargs='?', help='Org file to migrate')
@@ -593,7 +592,6 @@ def _run_tests_with_error_handling(cfg, names=None):
 
 def _sanitize_test_name(name):
     """Rewrite v0.1 names that are illegal in v0.2 (only [a-zA-Z0-9._-] allowed)."""
-    import re
     # learntris-classic used nudge.< / nudge.> for left/right key tests
     replacements = {
         'nudge.<': 'nudge.left',
