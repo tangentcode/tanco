@@ -6,12 +6,13 @@ import argparse
 import asyncio
 import cmd as cmdlib
 import os
+import pprint
+import re
 import shlex
 import sqlite3
 import subprocess
 import sys
 import webbrowser
-import pprint
 
 import jwt as jwtlib
 import websockets as w
@@ -154,18 +155,18 @@ class TancoDriver(cmdlib.Cmd):
         num_desc_removed = sum(1 for line in lines if line.strip().startswith(': '))
 
         # Show summary
-        has_todo = any(l.strip().lower().startswith('#+todo:') for l in lines)
+        has_todo = any(line.strip().lower().startswith('#+todo:') for line in lines)
         print(f'{"Would migrate" if args.check else "Migrating"}: {args.file}')
-        print(f'Changes:')
-        print(f'  - Add #+tanco-format: 0.2 directive')
+        print('Changes:')
+        print('  - Add #+tanco-format: 0.2 directive')
         if not has_todo:
-            print(f'  - Add #+todo: TODO | DONE TEST directive')
+            print('  - Add #+todo: TODO | DONE TEST directive')
         print(f'  - Migrate {num_tests} tests')
         print(f'  - Remove {num_name_removed} #+name: directives')
-        print(f'  - Remove TODO/DONE from test headlines')
+        print('  - Remove TODO/DONE from test headlines')
         print(f'  - Remove {num_title_removed} = title lines')
         print(f'  - Remove {num_desc_removed} : description lines')
-        print(f'  - Move description text to test bodies')
+        print('  - Move description text to test bodies')
         print()
 
         if args.check:
@@ -229,7 +230,7 @@ class TancoDriver(cmdlib.Cmd):
             try:
                 arg = self.result[int(arg)]['name']
             except IndexError:
-                print(f"Sorry, challenge number {arg} not found.")
+                print(f'Sorry, challenge number {arg} not found.')
                 return
         if arg == '--local':
             print('starting local challenge.')
@@ -328,7 +329,7 @@ class TancoDriver(cmdlib.Cmd):
         elif state != 'start':
             # use `tanco show` to see if we already have the next test:
             self.do_show('-n')
-            (attempt, known_tests) = self.result
+            (_attempt, known_tests) = self.result
             if known_tests:
                 return
 
@@ -478,7 +479,7 @@ class TancoDriver(cmdlib.Cmd):
         """
         parser = argparse.ArgumentParser(prog='run', description='Run tanco tests')
         parser.add_argument('-t', '--tests', help='Path to org file containing tests')
-        parser.add_argument('-c', help='Run command via shell (e.g. -c \'python script.py\')')
+        parser.add_argument('-c', help="Run command via shell (e.g. -c 'python script.py')")
         parser.add_argument('-v', '--verbose', action='store_true', help='Print configuration before running tests')
         parser.add_argument('test_names', nargs='*', help='Specific test names to run')
 
@@ -515,9 +516,9 @@ class TancoDriver(cmdlib.Cmd):
 
         # Dump config if verbose flag is set
         if args.verbose:
-            print("--- Tanco Configuration ---")
+            print('--- Tanco Configuration ---')
             pprint.pprint(cfg)
-            print("---------------------------")
+            print('---------------------------')
 
         names = args.test_names or None
         _run_tests_with_error_handling(cfg, names)
@@ -550,8 +551,6 @@ def _run_tests_with_error_handling(cfg, names=None):
 
 def _migrate_org_file(lines):
     """Migrate org file lines from v0.1 to v0.2 format."""
-    import re
-
     migrated = []
     i = 0
     format_added = False
@@ -561,7 +560,7 @@ def _migrate_org_file(lines):
         line = lines[i]
 
         # Add format directive after #+title: or #+server:
-        if not format_added and (line.startswith('#+title:') or line.startswith('#+server:')):
+        if not format_added and line.startswith(('#+title:', '#+server:')):
             migrated.append(line)
             i += 1
             migrated.append('#+tanco-format: 0.2\n')
@@ -594,7 +593,7 @@ def _migrate_org_file(lines):
         # Add it when we hit the first headline (starts with *)
         if format_added and not todo_added and line.startswith('*'):
             # Check if #+todo: already exists in original file
-            has_todo = any(l.strip().lower().startswith('#+todo:') for l in lines)
+            has_todo = any(ln.strip().lower().startswith('#+todo:') for ln in lines)
             if not has_todo:
                 migrated.append('#+todo: TODO | DONE TEST\n')
                 migrated.append('\n')

@@ -151,7 +151,7 @@ def platonic(route, template, hx=True):
             match kw.get('_fmt', ''):
                 case 'json': return await fp(*a, **kw)
                 case 'htm': return await fhx(*a, **kw)
-                case _: return f"bad format type: '.{_fmt}'", 400
+                case bad_fmt: return f"bad format type: '.{bad_fmt}'", 400
 
 
         @htmx_fragment

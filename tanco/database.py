@@ -13,8 +13,7 @@ else:
 def ensure_sdb():
     if not SDB_PATH.exists():
         print('Creating database at', SDB_PATH)
-        import tanco
-        sql = pathlib.Path(*tanco.__path__, 'sql', 'init.sql').read_text()
+        sql = (pathlib.Path(__file__).parent / 'sql' / 'init.sql').read_text()
         dbc = begin()
         dbc.executescript(sql)
         dbc.commit()
