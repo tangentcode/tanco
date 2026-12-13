@@ -5,13 +5,14 @@ import pathlib
 import tempfile
 import unittest
 
+import quart
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 KEY_FILE = 'tanco_auth_key.pem'
 
 
-def load_app():
+def load_app() -> quart.Quart:
     """Import tanco.app with a throwaway signing key.
 
     tanco.app reads tanco_auth_key.pem from the current directory at import time.
@@ -34,6 +35,7 @@ def load_app():
 
 
 class PlatonicFormatTest(unittest.TestCase):
+    app: quart.Quart
 
     @classmethod
     def setUpClass(cls) -> None:

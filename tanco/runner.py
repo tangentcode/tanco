@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import traceback
+from typing import Any, NoReturn
 
 import pexpect
 from pexpect.popen_spawn import PopenSpawn
@@ -50,7 +51,7 @@ first feature.
 
 
 def load_config() -> Config:
-    kw = {'uid': who['id'] if (who:=TancoClient().whoami()) else None}
+    kw: dict[str, Any] = {'uid': who['id'] if (who:=TancoClient().whoami()) else None}
 
     # Load from .tanco file if it exists
     if os.path.exists('.tanco'):
@@ -106,7 +107,7 @@ def spawn(cfg: m.Config | None = None):
     if not cfg:
         cfg = load_config()
     program_args, use_shell = cfg.program_args, cfg.use_shell
-    cmd_for_popen = None
+    cmd_for_popen: str | list[str]
     prog_name_for_error = '<unknown>' # Default for error messages
 
     if program_args and program_args[0] == '-c':
@@ -465,7 +466,8 @@ def error(cfg: Config, msg: list[str]):
     fail(cfg, msg)
 
 
-def fail(cfg: Config, lines: list[str], test: m.TestDescription | None = None, tr: m.TestResult | None = None):
+def fail(cfg: Config, lines: list[str], test: m.TestDescription | None = None,
+         tr: m.TestResult | None = None) -> NoReturn:
     print('\n')
     if test and test.name == TANCO_CHECK:
         print('`tanco check` failed.')
