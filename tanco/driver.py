@@ -165,7 +165,11 @@ class TancoDriver(cmdlib.Cmd):
                 break
 
         # Perform migration
-        migrated_lines = _migrate_org_file(lines)
+        try:
+            migrated_lines = _migrate_org_file(lines)
+        except ValueError as e:
+            print(f'Error: cannot migrate {args.file}: {e}')
+            return
 
         # Count changes
         num_tests = sum(1 for line in migrated_lines if re.match(r'\*+\s+TEST\s+', line.strip()))
@@ -607,12 +611,48 @@ def _sanitize_test_name(name):
     return cleaned or 'unnamed'
 
 
+_VALID_TEST_NAME = re.compile(r'^[a-zA-Z0-9._\-]+$')
+
+
+def _unique_test_name(name, used, reserved):
+    """Give the v0.2 name for a v0.1 test name, and record it in `used`.
+
+    A legal name stays as it is. A second test with the same legal name is an
+    error, because a rename would hide a defect in the source file.
+    An illegal name is sanitized. If the result is already in `used`, or is in
+    `reserved` (the legal names of the file, which must keep their names), it
+    gets a numeric suffix: name-2, name-3, ...
+    """
+    if _VALID_TEST_NAME.match(name):
+        if name in used:
+            raise ValueError(f'duplicate test name {name!r}')
+        used.add(name)
+        return name
+    base = _sanitize_test_name(name)
+    candidate = base
+    n = 2
+    while candidate in used or candidate in reserved:
+        candidate = f'{base}-{n}'
+        n += 1
+    used.add(candidate)
+    return candidate
+
+
 def _migrate_org_file(lines):
     """Migrate org file lines from v0.1 to v0.2 format."""
     migrated = []
     i = 0
     format_added = False
     todo_added = False
+    # Names that the migrated tests have so far, and the legal names of the
+    # file. A sanitized name must not collide with one or the other.
+    used_names = set()
+    reserved_names = set()
+    for ln in lines:
+        if ln.strip().startswith('#+name:'):
+            value = ln.strip().split(':', 1)[1].strip()
+            if _VALID_TEST_NAME.match(value):
+                reserved_names.add(value)
 
     while i < len(lines):
         line = lines[i]
@@ -708,7 +748,7 @@ def _migrate_org_file(lines):
                     else:
                         final_title = title if title else headline_text
 
-                    safe_name = _sanitize_test_name(test_name)
+                    safe_name = _unique_test_name(test_name, used_names, reserved_names)
 
                     if final_title:
                         migrated.append(f'{stars} TEST {safe_name} : {final_title}\n')
