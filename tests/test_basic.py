@@ -10,6 +10,7 @@ TANCO_SERVER = 'fake://invalid url/'
 
 import tanco.client  # noqa: E402
 import tanco.database  # noqa: E402
+import tanco.driver  # noqa: E402
 import tanco.orgtest  # noqa: E402
 
 class BasicTest(unittest.TestCase):
@@ -73,3 +74,53 @@ class OrgTestParserTest(unittest.TestCase):
         self.assertEqual(len(c.tests), 2)
         self.assertEqual(c.tests[0].name, 'foo.bar-1')
         self.assertEqual(c.tests[1].name, 'baz_2.A')
+
+
+def _v01(*names):
+    """Make a v0.1 org file (as lines) with one test for each name."""
+    out = ['#+title: sample\n', '#+name: sample\n', '\n']
+    for n, name in enumerate(names):
+        out += [f'** TODO test {n}\n', f'#+name: {name}\n', '#+begin_src\n',
+                f'> {n}\n', f'out {n}\n', '#+end_src\n', '\n']
+    return out
+
+
+class MigrateNameTest(unittest.TestCase):
+    """Migrated test names must stay unique, or the import loses tests."""
+
+    def _migrate(self, *names):
+        lines = tanco.driver._migrate_org_file(_v01(*names))
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.org', delete=False) as f:
+            f.writelines(lines)
+        try:
+            challenge = tanco.orgtest.read_challenge(f.name)
+        finally:
+            os.unlink(f.name)
+        return [t.name for t in challenge.tests]
+
+    def test_illegal_name_collides_with_later_legal_name(self):
+        # consecutive collision: the parser dropped the second test silently
+        self.assertEqual(self._migrate('move/<', 'move-lt'), ['move-lt-2', 'move-lt'])
+
+    def test_illegal_name_collides_with_earlier_legal_name(self):
+        self.assertEqual(self._migrate('move-lt', 'other', 'move/<'), ['move-lt', 'other', 'move-lt-2'])
+
+    def test_two_illegal_names_collide(self):
+        self.assertEqual(self._migrate('a b', 'x', 'a/b'), ['a-b', 'x', 'a-b-2'])
+
+    def test_suffixed_name_collides_with_legal_name(self):
+        self.assertEqual(self._migrate('a b', 'a/b', 'a-b-2'), ['a-b', 'a-b-3', 'a-b-2'])
+
+    def test_special_case_collides_with_legal_name(self):
+        self.assertEqual(self._migrate('nudge.left', 'nudge.<', 'nudge.>'),
+                         ['nudge.left', 'nudge.left-2', 'nudge.right'])
+
+    def test_names_with_no_legal_characters(self):
+        self.assertEqual(self._migrate('??', '!!'), ['unnamed', 'unnamed-2'])
+
+    def test_duplicate_legal_name_rejected(self):
+        with self.assertRaises(ValueError):
+            tanco.driver._migrate_org_file(_v01('same', 'other', 'same'))
+
+    def test_names_without_collision_unchanged(self):
+        self.assertEqual(self._migrate('io.q', 'nudge.<', 'nudge.>'), ['io.q', 'nudge.left', 'nudge.right'])
