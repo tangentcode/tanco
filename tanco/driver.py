@@ -6,12 +6,13 @@ import argparse
 import asyncio
 import cmd as cmdlib
 import os
+import pprint
+import re
 import shlex
 import sqlite3
 import subprocess
 import sys
 import webbrowser
-import pprint
 
 import jwt as jwtlib
 import websockets as w
@@ -35,7 +36,30 @@ class TancoDriver(cmdlib.Cmd):
         self.end_cmd = ';'
         self.end_out = ''
         self.output = ''
+        self.cli_args = None  # (arg string, argv) of a command that came from the command line
 
+    def run_argv(self, argv: list[str]):
+        """Run one command from an argument list, and keep the argument boundaries.
+
+        The shell that started tanco has already split the arguments. A join and
+        a second split would break an argument that contains a space or a quote.
+        """
+        line = ' '.join(argv)
+        self.cli_args = (' '.join(argv[1:]).strip(), list(argv[1:]))
+        try:
+            return self.onecmd(line)
+        finally:
+            self.cli_args = None
+
+    def tokens(self, arg: str, split=shlex.split) -> list[str]:
+        """Split a command argument string into tokens.
+
+        For a command from the command line, return the original arguments.
+        For a command typed in the tanco shell, split the string.
+        """
+        if self.cli_args and self.cli_args[0] == arg.strip():
+            return list(self.cli_args[1])
+        return split(arg) if arg else []
 
     # -- global database state --------------------------------
 
@@ -108,15 +132,14 @@ class TancoDriver(cmdlib.Cmd):
             tx.commit()
             print(f'Challenge "{c.name}" imported with {len(c.tests)} tests.')
 
-    @staticmethod
-    def do_migrate(arg):
+    def do_migrate(self, arg):
         """Migrate an org file from v0.1 to v0.2 format"""
         parser = argparse.ArgumentParser(prog='migrate', description='Migrate org file to v0.2 format')
         parser.add_argument('--check', action='store_true', help='Preview changes without modifying file')
         parser.add_argument('file', nargs='?', help='Org file to migrate')
 
         try:
-            args = parser.parse_args(shlex.split(arg) if arg else [])
+            args = parser.parse_args(self.tokens(arg))
         except SystemExit:
             return
 
@@ -154,18 +177,18 @@ class TancoDriver(cmdlib.Cmd):
         num_desc_removed = sum(1 for line in lines if line.strip().startswith(': '))
 
         # Show summary
-        has_todo = any(l.strip().lower().startswith('#+todo:') for l in lines)
+        has_todo = any(line.strip().lower().startswith('#+todo:') for line in lines)
         print(f'{"Would migrate" if args.check else "Migrating"}: {args.file}')
-        print(f'Changes:')
-        print(f'  - Add #+tanco-format: 0.2 directive')
+        print('Changes:')
+        print('  - Add #+tanco-format: 0.2 directive')
         if not has_todo:
-            print(f'  - Add #+todo: TODO | DONE TEST directive')
+            print('  - Add #+todo: TODO | DONE TEST directive')
         print(f'  - Migrate {num_tests} tests')
         print(f'  - Remove {num_name_removed} #+name: directives')
-        print(f'  - Remove TODO/DONE from test headlines')
+        print('  - Remove TODO/DONE from test headlines')
         print(f'  - Remove {num_title_removed} = title lines')
         print(f'  - Remove {num_desc_removed} : description lines')
-        print(f'  - Move description text to test bodies')
+        print('  - Move description text to test bodies')
         print()
 
         if args.check:
@@ -203,16 +226,35 @@ class TancoDriver(cmdlib.Cmd):
     # -- local project config ---------------------------------
 
     def do_init(self, arg: str):
-        """Create .tanco file in current directory"""
+        """Create .tanco file in current directory (or in `--dir <dir>` / `-d <dir>`, created if missing)"""
+        parser = argparse.ArgumentParser(prog='init', description='Start a challenge in a directory')
+        parser.add_argument('challenge', nargs='?', default='', help='Name or number of the challenge')
+        parser.add_argument('-d', '--dir', default='',
+                            help='Directory to initialize (created if missing). Default: current directory')
+        parser.add_argument('--local', action='store_true', help='Start a local challenge')
+        try:
+            args = parser.parse_args(self.tokens(arg))
+        except SystemExit:  # Prevent argparse from exiting the Cmd loop
+            return
+        arg = '--local' if args.local else args.challenge
+
         if not (who := self.client.whoami()):
             print('Please login first.')
             return
 
-        if os.path.exists('.tanco'):
-            cfg = runner.load_config()
+        if args.dir:
+            try:
+                os.makedirs(args.dir, exist_ok=True)
+            except OSError as e:
+                print(f"Cannot create directory '{args.dir}': {e}")
+                return
+        cfg_path = os.path.join(args.dir, '.tanco')
+
+        if os.path.exists(cfg_path):
+            cfg = runner.load_config(cfg_path)
             if cfg.attempt:
                 print('Already initialized.')
-                print("Remove the 'attempt' field from .tanco if you")
+                print(f"Remove the 'attempt' field from {cfg_path} if you")
                 print('really want to run `tanco init` again.')
                 return
         else:
@@ -229,7 +271,7 @@ class TancoDriver(cmdlib.Cmd):
             try:
                 arg = self.result[int(arg)]['name']
             except IndexError:
-                print(f"Sorry, challenge number {arg} not found.")
+                print(f'Sorry, challenge number {arg} not found.')
                 return
         if arg == '--local':
             print('starting local challenge.')
@@ -253,16 +295,17 @@ class TancoDriver(cmdlib.Cmd):
                 insert into attempts (uid, chid, code) values (?, ?, ?)
                 """, [uid, chid, code])
             cfg.attempt = code
-        with open('.tanco', 'w') as f:
+        with open(cfg_path, 'w') as f:
             f.write(cfg.to_json())
-        print('Project initialized.')
+        print(f'Project initialized in {os.path.abspath(args.dir or os.curdir)}')
+        if args.dir:
+            print(f'Run `cd {shlex.quote(args.dir)}` to enter the project directory.')
         print('Edit .tanco to configure how to run your project.')
         print('Then run `tanco check` to make sure tanco can run your program.')
 
-    @staticmethod
-    def do_check(arg):
+    def do_check(self, arg):
         """Check that the target program runs."""
-        runner.check(['tanco']+[x for x in arg.split(' ') if x != ''])
+        runner.check(['tanco', *self.tokens(arg, lambda a: [x for x in a.split(' ') if x != ''])])
 
     def do_show(self, arg=None):
         """Show a description of the current test."""
@@ -328,7 +371,7 @@ class TancoDriver(cmdlib.Cmd):
         elif state != 'start':
             # use `tanco show` to see if we already have the next test:
             self.do_show('-n')
-            (attempt, known_tests) = self.result
+            (_attempt, known_tests) = self.result
             if known_tests:
                 return
 
@@ -440,8 +483,7 @@ class TancoDriver(cmdlib.Cmd):
 
         asyncio.run(bind())
 
-    @staticmethod
-    def do_test(arg):
+    def do_test(self, arg):
         """Run the tests.
         Usage: test [-t / --tests ORG_FILE] [TEST_NAMES...]
         """
@@ -450,7 +492,7 @@ class TancoDriver(cmdlib.Cmd):
         parser.add_argument('test_names', nargs='*', help='Specific test names to run')
 
         try:
-            args = parser.parse_args(shlex.split(arg) if arg else [])
+            args = parser.parse_args(self.tokens(arg))
         except SystemExit:
             return
 
@@ -478,12 +520,12 @@ class TancoDriver(cmdlib.Cmd):
         """
         parser = argparse.ArgumentParser(prog='run', description='Run tanco tests')
         parser.add_argument('-t', '--tests', help='Path to org file containing tests')
-        parser.add_argument('-c', help='Run command via shell (e.g. -c \'python script.py\')')
+        parser.add_argument('-c', help="Run command via shell (e.g. -c 'python script.py')")
         parser.add_argument('-v', '--verbose', action='store_true', help='Print configuration before running tests')
         parser.add_argument('test_names', nargs='*', help='Specific test names to run')
 
         # Split on '--' to separate tanco args from program args
-        tokens = shlex.split(arg) if arg else []
+        tokens = self.tokens(arg)
         if '--' in tokens:
             sep = tokens.index('--')
             tanco_args = tokens[:sep]
@@ -515,9 +557,9 @@ class TancoDriver(cmdlib.Cmd):
 
         # Dump config if verbose flag is set
         if args.verbose:
-            print("--- Tanco Configuration ---")
+            print('--- Tanco Configuration ---')
             pprint.pprint(cfg)
-            print("---------------------------")
+            print('---------------------------')
 
         names = args.test_names or None
         _run_tests_with_error_handling(cfg, names)
@@ -550,8 +592,6 @@ def _run_tests_with_error_handling(cfg, names=None):
 
 def _migrate_org_file(lines):
     """Migrate org file lines from v0.1 to v0.2 format."""
-    import re
-
     migrated = []
     i = 0
     format_added = False
@@ -561,7 +601,7 @@ def _migrate_org_file(lines):
         line = lines[i]
 
         # Add format directive after #+title: or #+server:
-        if not format_added and (line.startswith('#+title:') or line.startswith('#+server:')):
+        if not format_added and line.startswith(('#+title:', '#+server:')):
             migrated.append(line)
             i += 1
             migrated.append('#+tanco-format: 0.2\n')
@@ -594,7 +634,7 @@ def _migrate_org_file(lines):
         # Add it when we hit the first headline (starts with *)
         if format_added and not todo_added and line.startswith('*'):
             # Check if #+todo: already exists in original file
-            has_todo = any(l.strip().lower().startswith('#+todo:') for l in lines)
+            has_todo = any(ln.strip().lower().startswith('#+todo:') for ln in lines)
             if not has_todo:
                 migrated.append('#+todo: TODO | DONE TEST\n')
                 migrated.append('\n')
@@ -713,7 +753,7 @@ def main():
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
         if cmd == 'shell': d.cmdloop()
-        else: d.onecmd(' '.join(sys.argv[1:]))
+        else: d.run_argv(sys.argv[1:])
     else: show_help()
     sys.stderr.close()   # suppress warning on timeout when self-testing
 

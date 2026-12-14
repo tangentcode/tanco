@@ -90,10 +90,10 @@ class TestReaderStateMachine:
         self.body_lines = []  # collect body text after #+end_src in v0.2
         self.valid_name_pattern = re.compile(r'^[a-zA-Z0-9._\-]+$')
         self.test_headline_pattern = re.compile(
-            r'^\*+\s*(?:TODO|DONE)?\s*TEST\s+([\w.\-]+)\s*(?::\s*(.+))?$'
+            r'^\*+\s*(?:TODO|DONE)?\s*TEST\s+([\w.\-]+)\s*(?::\s*(.+))?$',
         )
         self.test_headline_loose = re.compile(
-            r'^\*+\s*(?:TODO|DONE)?\s*TEST\s+(\S+)'
+            r'^\*+\s*(?:TODO|DONE)?\s*TEST\s+(\S+)',
         )
 
     # -- event handlers -----------------------------------------
@@ -193,7 +193,7 @@ class TestReaderStateMachine:
             # Check for duplicate names
             if test_name in self.test_names:
                 raise AssertionError(
-                    f'duplicate name {test_name!r} on line {self.lineno}'
+                    f'duplicate name {test_name!r} on line {self.lineno}',
                 )
             self.test_names.append(test_name)
 
@@ -227,7 +227,7 @@ class TestReaderStateMachine:
     def on_body_text(self, line):
         """Collect plain text after #+end_src in v0.2 format."""
         # Stop collecting when we hit a new headline or another test directive
-        if line.startswith('*') or line.startswith('#+name:') or line.startswith('#+begin_src'):
+        if line.startswith(('*', '#+name:', '#+begin_src')):
             # Finalize current test with collected body
             self._finalize_v02_test()
             # Process this line in the appropriate state

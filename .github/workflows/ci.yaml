@@ -18,7 +18,7 @@ jobs:
         python-version: '3.10'
         cache: pip
     - name: install
-      run: pip3 install --quiet --editable . ruff mypy types-requests
+      run: pip3 install --quiet --editable . ruff mypy types-requests types-pexpect
     - name: unit test
       run: python3 -m unittest discover --verbose
     - name: ruff
