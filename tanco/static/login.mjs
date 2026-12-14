@@ -26,12 +26,12 @@ function signOut() { return signOut0(auth) }
 async function processRedirectResult() {
   return await getRedirectResult(auth) }
 
-async function attemptLogin(how, _onLoginSuccess) {
+async function attemptLogin(how) {
   let provider = null;
   switch(how) {
     // TODO: case 'github': provider = new GithubAuthProvider(); break;
     case 'google': provider = new GoogleAuthProvider(); break;
-    default: console.log('no provider specified'); return; }
+    default: throw new Error(`no login provider for '${how}'`) }
   // Navigates away; on return, processRedirectResult() completes the login.
   await signInWithRedirect(auth, provider) }
 

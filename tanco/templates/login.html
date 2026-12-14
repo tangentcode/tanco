@@ -25,45 +25,60 @@
   <input type="submit" value="submit">
 </form>
 
+<p id="login-error" role="alert" style="display:none; color:#a00000"></p>
+
 <div id="login-buttons" style="display:none">
   <button onclick="loginWith('google')">Login with Google</button>
   <!-- <button onclick="attemptLogin('github')">Login with Github</button> -->
 </div>
 
 <script type="module">
-  import {
-    signOut,
-    currentUser,
-    attemptLogin,
-    processRedirectResult} from "/static/login.mjs";
+  import { loadAuth, startLoginPage, tryLogin } from "/static/login-flow.mjs";
 
   function show(eid) {
     document.getElementById(eid).style.display ='block' }
 
-
-  function onLoginSuccess() {
-    const successForm = document.getElementById('successForm')
-  {% if pre %}
-    successForm.action = '/auth/success'
-  {% else %}
-    successForm.action = '/login/success'
-    successForm.whence.value = document.referrer
-  {% endif %}
-    successForm.accessToken.value = currentUser().accessToken
-    successForm.submit() }
+  const ui = {
+    showButtons() { show('login-buttons') },
+    showError(text) {
+      document.getElementById('login-error').innerText = text
+      show('login-error') },
+    clearError() {
+      document.getElementById('login-error').style.display = 'none' },
+    onLoginSuccess() {
+      const successForm = document.getElementById('successForm')
+    {% if pre %}
+      successForm.action = '/auth/success'
+    {% else %}
+      successForm.action = '/login/success'
+      successForm.whence.value = document.referrer
+    {% endif %}
+      successForm.accessToken.value = auth.currentUser().accessToken
+      successForm.submit() }}
 
 
   // --- main code ----------------------------------------
 
+  // Set the click handler first. Then it exists even if a later step fails.
+  let auth = null
+  window.loginWith = (how) => tryLogin(auth, how, ui)
 
-  document.getElementById('sign-out').addEventListener('click', () => {
-    signOut()
-      .then(() => {
-        console.log('signed out')
-        document.location.reload() })
-      .catch((error) => { console.error(error)}) })
+  // login.mjs loads the Firebase SDK, and that can fail. A dynamic import
+  // lets the page show the error. A static import would stop this script.
+  auth = await loadAuth(() => import("/static/login.mjs"), ui)
 
-
+  if (auth) {
+    window.currentUser = auth.currentUser
+    document.getElementById('sign-out').addEventListener('click', () => {
+      auth.signOut()
+        .then(() => {
+          console.log('signed out')
+          document.location.reload() })
+        .catch((error) => {
+          console.error(error)
+          ui.showError('Sign out failed: ' + (error.code || error.message)) }) })
+    const u = auth.currentUser()
+    if (u) { document.getElementById('username').innerText = u.displayName }}
 
   {% if pre == '??' %}
     {# disallow /auth/login if no ?pre given #}
@@ -72,19 +87,8 @@
       <p>You should only visit this page by running <code>tanco login</code></p>
       <p>To log in directly, go to <a href="/login">/login</a></p>`
   {% else %}
-    await processRedirectResult();
-    if (currentUser()) { onLoginSuccess() }
-    else { show('login-buttons') }
+    await startLoginPage(auth, ui)
   {% endif %}
-
-  window.loginWith = async function (how) {
-    return await attemptLogin(how, onLoginSuccess) };
-
-  window.currentUser = currentUser;
-
-  let u = currentUser();
-  if (u) { document.getElementById('username').innerText = u.displayName; }
-
 
 </script>
 </body>
